@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF → Excel Converter</title>
+
+  <link href="https://fonts.googleapis.com/css2?family=Carlito:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+
+  <!-- PDF.js: extracts text from text-based PDFs -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Tesseract.js: OCR for image-based / scanned PDFs -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+  <style>
+    @font-face {
+      font-family: 'CalibriLight';
+      src: local('Calibri Light'), local('Calibri-Light');
+      font-weight: 300;
+    }
+
+    :root {
+      --forest:        #468432;
+      --lime:          #9AD872;
+      --sage:          #5C766D;
+      --bg:            #ffffff;
+      --surface:       #f5f8f3;
+      --card:          #ffffff;
+      --border:        #d4e3ce;
+      --border2:       #5C766D;
+      --text:          #1a2b16;
+      --muted:         #5C766D;
+      --on-dark:       #ffffff;
+      --accent:        #468432;
+      --accent2:       #9AD872;
+      --danger:        #c0392b;
+      --warn:          #b7791f;
+      --cell-bg:       #fafcf9;
+      --cell-even:     #f0f7ec;
+      --cell-hover:    #e4f2db;
+      --th-bg:         #468432;
+      --th-text:       #ffffff;
+      --col-letter-bg: #eaf4e4;
+      --row-num-bg:    #f0f7ec;
+      --radius:        8px;
+      --shadow:        0 1px 4px rgba(70,132,50,.08), 0 4px 16px rgba(70,132,50,.06);
+      --font:          'CalibriLight','Calibri Light','Carlito','Calibri','Segoe UI',Arial,sans-serif;
+      --font-mono:     'Consolas','Cascadia Mono','Courier New',monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-weight: 300;
+      font-size: 15px;
+      line-height: 1.65;
+      min-height: 100vh;
+    }
+
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: radial-gradient(circle, #9AD87228 1px, transparent 1px);
+      background-size: 28px 28px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .app {
+      position: relative; z-index: 1;
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 5rem;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      display: flex; align-items: center; gap: .9rem;
+      margin-bottom: 2.2rem;
+      padding-bottom: 1.2rem;
+      border-bottom: 2px solid var(--border);
+    }
+
+    .logo {
+      display: flex; align-items: center; justify-content: center;
+      width: 40px; height: 40px;
+      background: var(--forest);
+      border-radius: 8px; flex-shrink: 0;
+    }
+    .logo svg { width: 20px; height: 20px; }
+
+    .topbar h1 {
+      font-family: var(--font); font-weight: 700;
+      font-size: 1.55rem; color: var(--forest); letter-spacing: -.3px;
+    }
+    .topbar h1 span { color: var(--sage); font-weight: 300; margin: 0 .15rem; }
+
+    .ai-badge {
+      margin-left: auto;
+      display: flex; align-items: center; gap: .35rem;
+      font-size: .72rem; font-weight: 400;
+      color: var(--forest);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: .28rem .65rem; border-radius: 20px;
+      letter-spacing: .06em; text-transform: uppercase;
+    }
+    .ai-badge::before {
+      content: ''; width: 7px; height: 7px;
+      border-radius: 50%; background: var(--lime); flex-shrink: 0;
+    }
+
+    /* ── Panel ── */
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.4rem 1.6rem;
+      margin-bottom: 1.1rem;
+      box-shadow: var(--shadow);
+    }
+
+    .panel-label {
+      font-size: .68rem; font-weight: 400;
+      letter-spacing: .13em; text-transform: uppercase;
+      color: var(--sage);
+      margin-bottom: .85rem;
+      display: flex; align-items: center; gap: .5rem;
+    }
+    .panel-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+    /* ── Form fields ── */
+    .field-row {
+      display: flex; gap: .65rem; align-items: center;
+      flex-wrap: wrap; margin-bottom: .7rem;
+    }
+    .field-row label { font-size: .8rem; color: var(--sage); white-space: nowrap; font-weight: 400; }
+
+    input[type="password"], input[type="text"] {
+      flex: 1; min-width: 200px;
+      background: var(--surface);
+      border: 1px solid var(--border); border-radius: 6px;
+      color: var(--text); font-family: var(--font-mono);
+      font-size: .8rem; padding: .5rem .9rem;
+      outline: none; transition: border-color .18s, box-shadow .18s;
+    }
+    input:focus { border-color: var(--forest); box-shadow: 0 0 0 3px rgba(70,132,50,.12); }
+
+    /* ── Model row ── */
+    .model-row {
+      display: flex; align-items: center; gap: .65rem;
+      flex-wrap: wrap; margin-top: .5rem;
+    }
+    .model-row label { font-size: .8rem; color: var(--sage); white-space: nowrap; }
+
+    select {
+      flex: 1; min-width: 200px;
+      background: var(--surface);
+      border: 1px solid var(--border); border-radius: 6px;
+      color: var(--text); font-family: var(--font);
+      font-size: .82rem; font-weight: 300;
+      padding: .5rem 2.2rem .5rem .85rem;
+      outline: none; cursor: pointer;
+      transition: border-color .18s; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' viewBox='0 0 12 7'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%235C766D' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right .85rem center;
+    }
+    select:focus { border-color: var(--forest); box-shadow: 0 0 0 3px rgba(70,132,50,.12); }
+
+    .model-chip {
+      font-size: .68rem; font-weight: 400;
+      color: var(--forest); background: var(--surface);
+      border: 1px solid var(--border);
+      padding: .22rem .55rem; border-radius: 4px; white-space: nowrap;
+    }
+
+    .hint { font-size: .75rem; color: var(--sage); margin-top: .45rem; line-height: 1.5; }
+    .hint strong { color: var(--forest); font-weight: 400; }
+
+    /* ── Two-col steps ── */
+    .steps {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 1.1rem; margin-bottom: 1.1rem;
+    }
+    @media (max-width: 660px) { .steps { grid-template-columns: 1fr; } }
+
+    /* ── Drop zone ── */
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 1.6rem 1.2rem;
+      text-align: center; cursor: pointer;
+      transition: border-color .22s, background .22s;
+      position: relative; background: var(--surface);
+    }
+    .dropzone:hover, .dropzone.dragover { border-color: var(--lime); background: #f0fae8; }
+    .dropzone.loading { border-color: var(--sage); background: #f4f7f5; pointer-events: none; }
+    .dropzone.done    { border-color: var(--forest); border-style: solid; background: #edf7e6; }
+
+    .dropzone input[type="file"] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer;
+    }
+    .dropzone.loading input[type="file"],
+    .dropzone.done    input[type="file"] { pointer-events: none; }
+
+    .dz-icon { font-size: 1.8rem; margin-bottom: .35rem; display: block; transition: transform .28s; }
+    .dropzone:hover .dz-icon { transform: translateY(-3px); }
+    .dz-title { font-weight: 700; font-size: .92rem; color: var(--forest); display: block; }
+    .dz-sub   { font-size: .78rem; color: var(--sage); margin-top: .18rem; }
+
+    /* OCR method toggle */
+    .ocr-toggle {
+      display: flex; gap: .5rem; justify-content: center;
+      margin-top: .75rem; flex-wrap: wrap;
+    }
+    .ocr-btn {
+      font-size: .72rem; font-weight: 400;
+      padding: .3rem .75rem; border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--card); color: var(--sage);
+      cursor: pointer; transition: all .15s;
+    }
+    .ocr-btn.active { background: var(--forest); color: #fff; border-color: var(--forest); }
+    .ocr-btn:hover:not(.active) { border-color: var(--sage); background: var(--surface); }
+
+    /* Progress */
+    #pdf-progress-wrap {
+      display: none; margin-top: .8rem;
+      background: var(--border); border-radius: 3px;
+      height: 5px; overflow: hidden;
+    }
+    #pdf-progress-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--forest), var(--lime));
+      border-radius: 3px; transition: width .2s ease;
+    }
+    #file-status {
+      font-family: var(--font-mono); font-size: .7rem;
+      color: var(--sage); margin-top: .5rem; min-height: 1.1em;
+    }
+    #reset-upload {
+      display: none; font-size: .72rem; color: var(--sage);
+      cursor: pointer; text-decoration: underline; margin-top: .4rem;
+    }
+    #reset-upload:hover { color: var(--danger); }
+
+    /* ── Textarea ── */
+    textarea {
+      width: 100%; height: 162px;
+      background: var(--surface);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      color: var(--text); font-family: var(--font-mono);
+      font-size: .78rem; font-weight: 400;
+      padding: .85rem 1rem; resize: vertical;
+      outline: none; transition: border-color .18s, box-shadow .18s; line-height: 1.6;
+    }
+    textarea:focus { border-color: var(--forest); box-shadow: 0 0 0 3px rgba(70,132,50,.12); }
+    textarea::placeholder { color: var(--sage); opacity: .65; }
+
+    #char-count { font-size: .7rem; color: var(--sage); text-align: right; margin-top: .3rem; }
+
+    /* ── Buttons ── */
+    .btn-row { display: flex; gap: .7rem; flex-wrap: wrap; margin-bottom: 1.3rem; }
+
+    button {
+      font-family: var(--font); font-size: .88rem; font-weight: 700;
+      border: none; border-radius: 6px; padding: .58rem 1.25rem;
+      cursor: pointer; transition: transform .1s, box-shadow .18s, background .15s;
+      display: inline-flex; align-items: center; gap: .4rem; line-height: 1;
+    }
+    button:active { transform: scale(.97); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--forest); color: var(--on-dark);
+      box-shadow: 0 2px 8px rgba(70,132,50,.25);
+    }
+    .btn-primary:not(:disabled):hover { background: #3a6e28; box-shadow: 0 4px 14px rgba(70,132,50,.35); }
+
+    .btn-secondary {
+      background: var(--card); color: var(--text);
+      border: 1px solid var(--border2); font-weight: 400;
+    }
+    .btn-secondary:hover { background: var(--surface); }
+
+    .btn-danger { background: #fff0ef; color: var(--danger); border: 1px solid #f5c6c4; font-weight: 400; }
+    .btn-danger:hover { background: #ffe4e2; }
+
+    .btn-copy { background: #edf7e6; color: var(--forest); border: 1px solid var(--border); font-weight: 400; }
+    .btn-copy:hover { background: #dff0d3; }
+    .btn-copy.copied { background: var(--forest); color: #fff; border-color: var(--forest); }
+
+    /* ── Status ── */
+    #status {
+      font-size: .83rem; padding: .65rem 1rem; border-radius: 6px;
+      margin-bottom: 1rem; display: none; line-height: 1.55;
+      border-left: 3px solid transparent;
+    }
+    #status.info    { background: #edf4fb; color: #1a4d8a; border-color: #4a90d9; }
+    #status.success { background: #edf7e6; color: #2a5e18; border-color: var(--forest); }
+    #status.error   { background: #fef2f2; color: #922b21; border-color: var(--danger); }
+    #status.tip     { background: #fefce8; color: #78570b; border-color: #d4a017; }
+
+    .spinner {
+      width: 13px; height: 13px;
+      border: 2px solid rgba(255,255,255,.4); border-top-color: #fff;
+      border-radius: 50%; animation: spin .65s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Table ── */
+    .table-section { display: none; }
+    .table-section.visible { display: block; }
+
+    .table-toolbar {
+      display: flex; gap: .55rem; flex-wrap: wrap;
+      align-items: center; margin-bottom: .8rem;
+    }
+    .table-toolbar .cell-ref {
+      font-family: var(--font-mono); font-size: .7rem; color: var(--sage);
+      margin-left: auto; background: var(--surface);
+      border: 1px solid var(--border); padding: .22rem .6rem; border-radius: 4px;
+    }
+
+    .table-wrap {
+      overflow-x: auto; border-radius: var(--radius);
+      border: 1px solid var(--border); box-shadow: var(--shadow);
+      scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+    }
+    .table-wrap::-webkit-scrollbar { height: 5px; }
+    .table-wrap::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+    #excel-table {
+      border-collapse: collapse; width: 100%; min-width: 580px;
+      font-family: var(--font); font-weight: 300; font-size: .84rem;
+    }
+
+    #excel-table .row-num {
+      background: var(--row-num-bg); color: var(--sage);
+      text-align: center; min-width: 34px; width: 34px;
+      padding: .32rem .3rem; border: 1px solid var(--border);
+      font-size: .67rem; font-family: var(--font-mono); user-select: none;
+    }
+
+    .col-letter {
+      background: var(--col-letter-bg) !important; color: var(--sage) !important;
+      text-align: center !important; font-size: .67rem !important;
+      font-family: var(--font-mono) !important;
+      padding: .22rem .3rem !important; user-select: none;
+      letter-spacing: .08em; border: 1px solid var(--border) !important;
+    }
+
+    #excel-table thead th {
+      background: var(--th-bg); color: var(--th-text);
+      font-weight: 700; padding: .42rem .75rem;
+      border: 1px solid rgba(255,255,255,.15);
+      white-space: nowrap; font-size: .82rem; letter-spacing: .02em;
+    }
+    #excel-table thead th[contenteditable="true"]:focus {
+      outline: 2px solid var(--lime); outline-offset: -2px; background: #3a6e28;
+    }
+
+    #excel-table tbody td {
+      background: var(--cell-bg); border: 1px solid var(--border);
+      padding: 0; vertical-align: middle;
+    }
+    #excel-table tbody tr:nth-child(even) td { background: var(--cell-even); }
+    #excel-table tbody td[contenteditable="true"] {
+      padding: .32rem .75rem; min-width: 110px; outline: none;
+      transition: background .1s; white-space: pre-wrap;
+    }
+    #excel-table tbody td[contenteditable="true"]:focus {
+      background: var(--cell-hover);
+      box-shadow: inset 0 0 0 2px var(--forest);
+      z-index: 1; position: relative;
+    }
+    #excel-table tbody tr:nth-child(even) td[contenteditable]:focus { background: var(--cell-hover); }
+
+    footer {
+      text-align: center; margin-top: 3.5rem;
+      font-size: .72rem; color: var(--sage);
+      border-top: 1px solid var(--border); padding-top: 1.2rem;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOP BAR -->
+  <div class="topbar">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="16" y1="13" x2="8" y2="13"/>
+        <line x1="16" y1="17" x2="8" y2="17"/>
+        <polyline points="10 9 9 9 8 9"/>
+      </svg>
+    </div>
+    <h1>PDF <span>→</span> Excel</h1>
+    <div class="ai-badge">Groq AI + OCR</div>
+  </div>
+
+  <!-- API KEY + MODEL -->
+  <div class="panel">
+    <div class="panel-label">🔑 Groq API Configuration</div>
+    <div class="field-row">
+      <label for="api-key">API Key</label>
+      <input type="password" id="api-key" placeholder="Paste your Groq API key here  (gsk_...)" autocomplete="off" />
+    </div>
+    <div class="model-row">
+      <label for="model-select">Model</label>
+      <select id="model-select">
+        <option value="llama-3.3-70b-versatile" selected>llama-3.3-70b-versatile — recommended</option>
+        <option value="llama3-8b-8192">llama3-8b-8192 — faster, lighter</option>
+        <option value="meta-llama/llama-4-scout-17b-16e-instruct">llama-4-scout-17b — latest</option>
+        <option value="qwen/qwen3-32b">qwen3-32b — alternative</option>
+      </select>
+      <span class="model-chip" id="model-badge">70B</span>
+    </div>
+    <p class="hint" style="margin-top:.6rem;">
+      Your key stays in your browser. Get a free key at <strong>console.groq.com</strong>.
+    </p>
+  </div>
+
+  <!-- STEP GRID -->
+  <div class="steps">
+
+    <!-- Step 1 — Upload -->
+    <div class="panel">
+      <div class="panel-label">📄 Step 1 · Upload PDF or Image</div>
+
+      <div class="dropzone" id="dropzone">
+        <input type="file" id="file-input" accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,.tiff,.bmp" />
+        <span class="dz-icon" id="drop-icon">☁</span>
+        <span class="dz-title" id="drop-title">Drop a file here</span>
+        <p class="dz-sub" id="drop-sub">PDF · TXT · PNG · JPG · TIFF</p>
+
+        <div id="pdf-progress-wrap">
+          <div id="pdf-progress-bar"></div>
+        </div>
+        <div id="file-status"></div>
+      </div>
+
+      <!-- Reading mode toggle -->
+      <div class="ocr-toggle">
+        <button class="ocr-btn active" id="mode-auto"   onclick="setMode('auto')">🔍 Auto-detect</button>
+        <button class="ocr-btn"        id="mode-text"   onclick="setMode('text')">📝 Text PDF</button>
+        <button class="ocr-btn"        id="mode-ocr"    onclick="setMode('ocr')">🖼 OCR (scanned)</button>
+      </div>
+      <p class="hint" style="margin-top:.55rem; text-align:center;">
+        Auto tries text first, falls back to OCR if needed.
+      </p>
+
+      <div id="reset-upload" onclick="resetUpload()">✕ Remove file &amp; upload another</div>
+    </div>
+
+    <!-- Step 2 — Paste -->
+    <div class="panel">
+      <div class="panel-label">📋 Step 2 · Review / Paste Text</div>
+      <textarea id="paste-area"
+        placeholder="Text extracted from your file will appear here automatically.
+
+You can also paste PDF text directly — copy from your PDF viewer (Ctrl+A → Ctrl+C) and paste here.
+
+Example:
+Item, Description, Qty, Price
+PRO-33711, Disinfecting Wipes, 1, $26.50"
+        oninput="updateCharCount()"></textarea>
+      <div id="char-count">0 characters</div>
+    </div>
+
+  </div>
+
+  <!-- STATUS -->
+  <div id="status"></div>
+
+  <!-- ACTION BUTTONS -->
+  <div class="btn-row">
+    <button class="btn-primary" id="convert-btn" onclick="convertToTable()">
+      ✦ Convert with Groq AI
+    </button>
+    <button class="btn-secondary" onclick="loadManualTable()">
+      ⊞ Manual Table (no AI)
+    </button>
+  </div>
+
+  <!-- TABLE OUTPUT -->
+  <div class="table-section" id="table-section">
+    <div class="panel">
+      <div class="panel-label">📊 Editable Spreadsheet</div>
+
+      <div class="table-toolbar">
+        <button class="btn-secondary" onclick="addRow()">＋ Row</button>
+        <button class="btn-secondary" onclick="addColumn()">＋ Column</button>
+        <button class="btn-copy"      id="copy-btn" onclick="copyTable()">⧉ Copy Table</button>
+        <button class="btn-danger"    onclick="clearTable()">✕ Clear</button>
+        <span class="cell-ref" id="cell-info">Select a cell to edit</span>
+      </div>
+
+      <div class="table-wrap">
+        <table id="excel-table">
+          <thead id="table-head"></thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    PDF → Excel Simulator &nbsp;·&nbsp; All data stays in your browser &nbsp;·&nbsp; No files are created or downloaded
+  </footer>
+</div>
+
+<script>
+/* ================================================================
+   PDF → Excel Simulator  (v4 — with OCR fallback)
+   ----------------------------------------------------------------
+   Reading pipeline (Auto mode):
+   1. PDF.js attempts text extraction
+   2. If text < 100 chars (image-based PDF), renders each page to
+      canvas and runs Tesseract.js OCR on the rendered image
+   3. Image files (.png/.jpg/etc.) go straight to Tesseract.js
+   4. Extracted text fills Step 2 textarea
+   5. Groq AI structures the text → { headers, rows } JSON
+   6. Rendered as a fully editable spreadsheet table
+   ================================================================ */
+
+  // PDF.js worker
+  if (typeof pdfjsLib !== 'undefined') {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+
+  const $ = id => document.getElementById(id);
+
+  // ── Reading mode ────────────────────────────────────────────
+  // 'auto' | 'text' | 'ocr'
+  let readMode = 'auto';
+
+  function setMode(m) {
+    readMode = m;
+    ['auto','text','ocr'].forEach(id => {
+      $('mode-' + id).classList.toggle('active', id === m);
+    });
+  }
+
+  // ── Char counter ────────────────────────────────────────────
+  function updateCharCount() {
+    const n = $('paste-area').value.length;
+    $('char-count').textContent = n.toLocaleString() + ' character' + (n !== 1 ? 's' : '');
+  }
+
+  // ── Status banner ───────────────────────────────────────────
+  function showStatus(msg, type = 'info') {
+    const el = $('status');
+    el.innerHTML = msg; el.className = type; el.style.display = 'block';
+  }
+  function hideStatus() { $('status').style.display = 'none'; }
+
+  // ── Column letter ───────────────────────────────────────────
+  function colLetter(n) {
+    let s = ''; n++;
+    while (n > 0) { n--; s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26); }
+    return s;
+  }
+
+  // ── Model selector ──────────────────────────────────────────
+  function selectedModel() { return $('model-select').value; }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const labels = {
+      'llama-3.3-70b-versatile':                  '70B',
+      'llama3-8b-8192':                            '8B',
+      'meta-llama/llama-4-scout-17b-16e-instruct': 'Llama 4',
+      'qwen/qwen3-32b':                            'Qwen3',
+    };
+    $('model-select').addEventListener('change', e => {
+      $('model-badge').textContent = labels[e.target.value] || '●';
+    });
+  });
+
+  // ── Drop zone ───────────────────────────────────────────────
+  const dropzone  = $('dropzone');
+  const fileInput = $('file-input');
+
+  dropzone.addEventListener('dragover',  e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault(); dropzone.classList.remove('dragover');
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) handleFile(fileInput.files[0]);
+  });
+
+  // ── Route file to correct handler ───────────────────────────
+  const IMAGE_TYPES = ['image/png','image/jpeg','image/webp','image/tiff','image/bmp'];
+
+  function handleFile(file) {
+    hideStatus();
+    const isImage = IMAGE_TYPES.includes(file.type) ||
+                    /\.(png|jpe?g|webp|tiff?|bmp)$/i.test(file.name);
+    const isPdf   = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const isTxt   = !isImage && !isPdf;
+
+    if (isTxt) {
+      const r = new FileReader();
+      r.onload  = e => populateTextarea(e.target.result, file.name);
+      r.onerror = () => showStatus('❌ Could not read the file.', 'error');
+      r.readAsText(file);
+    } else if (isImage) {
+      runOcrOnImageFile(file);
+    } else {
+      // PDF — check mode
+      if (readMode === 'ocr') {
+        extractPdfViaOcr(file);
+      } else {
+        extractPdfText(file); // auto or text — auto will fall back to OCR if needed
+      }
+    }
+  }
+
+  // ── Loading state helpers ────────────────────────────────────
+  function dzLoading(subtitle) {
+    dropzone.classList.add('loading');
+    $('drop-icon').textContent  = '⏳';
+    $('drop-title').textContent = 'Processing…';
+    $('drop-sub').textContent   = subtitle || '';
+    $('pdf-progress-wrap').style.display = 'block';
+    $('pdf-progress-bar').style.width    = '0%';
+    $('file-status').textContent = 'Starting…';
+  }
+
+  function dzDone(fileName, charCount) {
+    dropzone.classList.remove('loading','dragover');
+    dropzone.classList.add('done');
+    $('drop-icon').textContent  = '✓';
+    $('drop-title').textContent = fileName;
+    $('drop-sub').textContent   = charCount.toLocaleString() + ' characters extracted';
+    $('pdf-progress-wrap').style.display = 'none';
+    $('file-status').textContent = 'Text ready in Step 2 →';
+    $('reset-upload').style.display = 'block';
+  }
+
+  function setProgress(pct, label) {
+    $('pdf-progress-bar').style.width = pct + '%';
+    $('file-status').textContent = label;
+  }
+
+  // ── PDF text extraction (PDF.js) ────────────────────────────
+  async function extractPdfText(file) {
+    if (typeof pdfjsLib === 'undefined') {
+      showStatus('⚠️ PDF.js not loaded. Falling back to OCR.', 'tip');
+      return extractPdfViaOcr(file);
+    }
+
+    dzLoading('Extracting text layer…');
+
+    try {
+      const buf    = await file.arrayBuffer();
+      const pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
+      const total  = pdfDoc.numPages;
+      let fullText = '';
+
+      for (let p = 1; p <= total; p++) {
+        const page    = await pdfDoc.getPage(p);
+        const content = await page.getTextContent();
+        fullText += content.items.map(i => i.str).join(' ') + '\n';
+        setProgress(Math.round((p / total) * 50), `Text: page ${p}/${total}`);
+      }
+
+      const trimmed = fullText.trim();
+
+      // Auto mode: if extracted text is suspiciously short → OCR fallback
+      if (readMode === 'auto' && trimmed.length < 120) {
+        showStatus('⚙️ Text layer sparse — running OCR on rendered pages…', 'info');
+        return extractPdfViaOcr(file, pdfDoc);
+      }
+
+      populateTextarea(trimmed, file.name);
+
+    } catch (err) {
+      console.warn('PDF.js error:', err);
+      if (readMode !== 'text') {
+        showStatus('⚙️ PDF text extraction failed — trying OCR…', 'tip');
+        return extractPdfViaOcr(file);
+      }
+      showStatus('❌ Could not read PDF. Try switching to OCR mode.', 'error');
+    }
+  }
+
+  // ── PDF OCR via PDF.js render + Tesseract ───────────────────
+  async function extractPdfViaOcr(file, existingPdfDoc) {
+    if (typeof pdfjsLib === 'undefined') {
+      showStatus('❌ PDF.js required for PDF rendering. Please paste text manually.', 'error');
+      return;
+    }
+
+    dzLoading('Rendering pages for OCR…');
+
+    try {
+      const buf    = existingPdfDoc ? null : await file.arrayBuffer();
+      const pdfDoc = existingPdfDoc || await pdfjsLib.getDocument({ data: buf }).promise;
+      const total  = pdfDoc.numPages;
+
+      let ocrText = '';
+
+      for (let p = 1; p <= total; p++) {
+        setProgress(Math.round(((p - 1) / total) * 90), `OCR: rendering page ${p}/${total}…`);
+
+        // Render page to an offscreen canvas at 2× scale for better OCR accuracy
+        const page      = await pdfDoc.getPage(p);
+        const viewport  = page.getViewport({ scale: 2.0 });
+        const canvas    = document.createElement('canvas');
+        const ctx       = canvas.getContext('2d');
+        canvas.width    = viewport.width;
+        canvas.height   = viewport.height;
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        // Run Tesseract on the rendered canvas
+        setProgress(Math.round(((p - 0.5) / total) * 90), `OCR: reading page ${p}/${total}…`);
+        const result = await Tesseract.recognize(canvas, 'eng', {
+          logger: m => {
+            if (m.status === 'recognizing text') {
+              const innerPct = Math.round(((p - 1 + m.progress) / total) * 90);
+              setProgress(innerPct, `OCR page ${p}/${total}: ${Math.round(m.progress * 100)}%`);
+            }
+          }
+        });
+
+        ocrText += result.data.text + '\n';
+      }
+
+      setProgress(100, 'Done!');
+      populateTextarea(ocrText.trim(), file.name + ' (OCR)');
+
+    } catch (err) {
+      console.error('OCR error:', err);
+      showStatus('❌ OCR failed: ' + err.message + '. Try pasting the text manually.', 'error');
+      resetUpload();
+    }
+  }
+
+  // ── OCR on a plain image file ────────────────────────────────
+  async function runOcrOnImageFile(file) {
+    dzLoading('Running OCR on image…');
+
+    try {
+      const url    = URL.createObjectURL(file);
+      const result = await Tesseract.recognize(url, 'eng', {
+        logger: m => {
+          if (m.status === 'recognizing text') {
+            setProgress(Math.round(m.progress * 100), `OCR: ${Math.round(m.progress * 100)}%`);
+          } else if (m.status === 'loading tesseract core') {
+            setProgress(5, 'Loading OCR engine…');
+          } else if (m.status === 'initializing api') {
+            setProgress(10, 'Initializing…');
+          }
+        }
+      });
+
+      URL.revokeObjectURL(url);
+      setProgress(100, 'Done!');
+      populateTextarea(result.data.text.trim(), file.name + ' (OCR)');
+
+    } catch (err) {
+      console.error('Image OCR error:', err);
+      showStatus('❌ OCR failed: ' + err.message, 'error');
+      resetUpload();
+    }
+  }
+
+  // ── Fill textarea ────────────────────────────────────────────
+  function populateTextarea(text, fileName) {
+    $('paste-area').value = text;
+    updateCharCount();
+    dzDone(fileName, text.length);
+    showStatus(
+      '✓ Text extracted from <b>' + fileName + '</b> — ' +
+      text.length.toLocaleString() + ' chars. Review then click <b>Convert with Groq AI</b>.',
+      'success'
+    );
+  }
+
+  // ── Reset drop zone ──────────────────────────────────────────
+  function resetUpload() {
+    dropzone.classList.remove('loading','done','dragover');
+    $('drop-icon').textContent   = '☁';
+    $('drop-title').textContent  = 'Drop a file here';
+    $('drop-sub').textContent    = 'PDF · TXT · PNG · JPG · TIFF';
+    $('file-status').textContent = '';
+    $('pdf-progress-bar').style.width    = '0%';
+    $('pdf-progress-wrap').style.display = 'none';
+    $('reset-upload').style.display      = 'none';
+    fileInput.value = '';
+  }
+
+  // ── Groq API conversion ──────────────────────────────────────
+  async function convertToTable() {
+    const apiKey = $('api-key').value.trim();
+    const text   = $('paste-area').value.trim();
+
+    if (!apiKey) { showStatus('❌ Please enter your Groq API key first.', 'error'); return; }
+    if (!text)   { showStatus('❌ No text found. Upload a file or paste text into Step 2.', 'error'); return; }
+
+    const btn = $('convert-btn');
+    btn.disabled  = true;
+    btn.innerHTML = '<div class="spinner"></div> Asking Groq AI…';
+    showStatus('⏳ Sending to Groq — usually 2–5 seconds…', 'info');
+
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+        body: JSON.stringify({
+          model: selectedModel(), temperature: 0, max_tokens: 4096,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are a data-extraction assistant. ' +
+                'The input is raw text extracted from a PDF (possibly via OCR, so it may have minor noise). ' +
+                'Identify ALL tabular or structured data — line items, product lists, invoices, tables — ' +
+                'and return it as clean JSON. Include every row you can identify. ' +
+                'Return ONLY valid JSON — no markdown, no backticks, no explanations.'
+            },
+            {
+              role: 'user',
+              content:
+                'Convert the following text into a structured table. ' +
+                'Return only valid JSON: { "headers": [...], "rows": [[...], [...]] }. ' +
+                'For invoice/quotation documents, include columns like Item, Description, Qty, Price, Total. ' +
+                'Do not explain anything.\n\n---\n' + text
+            }
+          ]
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error('Groq error ' + res.status + ': ' + (err?.error?.message || res.statusText));
+      }
+
+      const data      = await res.json();
+      const rawText   = data.choices?.[0]?.message?.content?.trim() || '';
+      const cleanJson = rawText.replace(/^```json\s*/i,'').replace(/```\s*$/,'').trim();
+
+      let td;
+      try { td = JSON.parse(cleanJson); }
+      catch { throw new Error('Groq returned non-JSON. Try the Manual Table button or simplify input.'); }
+
+      if (!Array.isArray(td.headers) || !Array.isArray(td.rows)) {
+        throw new Error('Unexpected structure from Groq — expected { headers, rows }.');
+      }
+
+      renderTable(td.headers, td.rows);
+      showStatus(
+        '✓ Converted — <b>' + td.headers.length + ' columns</b>, <b>' +
+        td.rows.length + ' rows</b>. All cells are editable.',
+        'success'
+      );
+
+    } catch (err) {
+      showStatus('❌ ' + err.message, 'error');
+      console.error(err);
+    } finally {
+      btn.disabled  = false;
+      btn.innerHTML = '✦ Convert with Groq AI';
+    }
+  }
+
+  // ── Manual CSV/TSV parse ─────────────────────────────────────
+  function loadManualTable() {
+    const text = $('paste-area').value.trim();
+    if (!text) { showStatus('❌ Paste some text in Step 2 first.', 'error'); return; }
+
+    const lines = text.split('\n').filter(l => l.trim());
+    if (!lines.length) { showStatus('❌ No content found.', 'error'); return; }
+
+    const split   = line => line.split(/,|\t|\||;/).map(c => c.trim());
+    const headers = split(lines[0]);
+    const rows    = lines.slice(1).map(split);
+
+    renderTable(headers, rows);
+    showStatus('✓ Manual parse complete. All cells are editable.', 'success');
+  }
+
+  // ── Render table ─────────────────────────────────────────────
+  function renderTable(headers, rows) {
+    const thead = $('table-head');
+    const tbody = $('table-body');
+    thead.innerHTML = ''; tbody.innerHTML = '';
+    window._colCount = headers.length;
+
+    // Column letter row
+    const letterRow = document.createElement('tr');
+    const corner    = document.createElement('th');
+    corner.className = 'row-num col-letter'; corner.textContent = '#';
+    letterRow.appendChild(corner);
+    headers.forEach((_, i) => {
+      const th = document.createElement('th');
+      th.className = 'col-letter'; th.textContent = colLetter(i);
+      letterRow.appendChild(th);
+    });
+    thead.appendChild(letterRow);
+
+    // Editable header row
+    const headRow = document.createElement('tr');
+    const rnHead  = document.createElement('th');
+    rnHead.className = 'row-num'; headRow.appendChild(rnHead);
+    headers.forEach(h => {
+      const th = document.createElement('th');
+      th.contentEditable = 'true'; th.textContent = h;
+      th.addEventListener('focus', () => updateCellInfo(th));
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+
+    // Data rows
+    rows.forEach((row, i) => tbody.appendChild(makeRow(row, i + 1, headers.length)));
+
+    $('table-section').classList.add('visible');
+    $('table-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function makeRow(cells, rowNumber, colCount) {
+    const tr = document.createElement('tr');
+    const rn = document.createElement('td');
+    rn.className = 'row-num'; rn.textContent = rowNumber; tr.appendChild(rn);
+    for (let i = 0; i < colCount; i++) {
+      const td = document.createElement('td');
+      td.contentEditable = 'true';
+      td.textContent = cells[i] !== undefined ? cells[i] : '';
+      td.addEventListener('focus', () => updateCellInfo(td));
+      tr.appendChild(td);
+    }
+    return tr;
+  }
+
+  function updateCellInfo(cell) {
+    const tr     = cell.closest('tr');
+    const table  = $('excel-table');
+    const rowIdx = [...table.querySelectorAll('tr')].indexOf(tr);
+    const colIdx = [...tr.querySelectorAll('[contenteditable]')].indexOf(cell);
+    $('cell-info').textContent = rowIdx === 1
+      ? 'Header · Col ' + colLetter(colIdx)
+      : 'Cell ' + colLetter(colIdx) + (rowIdx - 1);
+  }
+
+  // ── Add row ──────────────────────────────────────────────────
+  function addRow() {
+    const tbody = $('table-body');
+    tbody.appendChild(makeRow([], tbody.querySelectorAll('tr').length + 1, window._colCount || 3));
+    renumberRows();
+    $('table-section').classList.add('visible');
+  }
+
+  // ── Add column ───────────────────────────────────────────────
+  function addColumn() {
+    const thead = $('table-head');
+    const tbody = $('table-body');
+    window._colCount = (window._colCount || 0) + 1;
+    const idx = window._colCount - 1;
+
+    if (thead.rows[0]) {
+      const th = document.createElement('th');
+      th.className = 'col-letter'; th.textContent = colLetter(idx);
+      thead.rows[0].appendChild(th);
+    }
+    if (thead.rows[1]) {
+      const th = document.createElement('th');
+      th.contentEditable = 'true'; th.textContent = 'Column ' + (idx + 1);
+      th.addEventListener('focus', () => updateCellInfo(th));
+      thead.rows[1].appendChild(th);
+    }
+    [...tbody.rows].forEach(tr => {
+      const td = document.createElement('td');
+      td.contentEditable = 'true'; td.textContent = '';
+      td.addEventListener('focus', () => updateCellInfo(td));
+      tr.appendChild(td);
+    });
+    $('table-section').classList.add('visible');
+  }
+
+  // ── Clear table ──────────────────────────────────────────────
+  function clearTable() {
+    if (!confirm('Clear the entire table? This cannot be undone.')) return;
+    renderTable(['Column A','Column B','Column C'], Array.from({length:5}, () => ['','','']));
+    hideStatus();
+    showStatus('Table cleared — fresh 5 × 3 grid ready.', 'info');
+  }
+
+  // ── Copy table (TSV + HTML) ───────────────────────────────────
+  async function copyTable() {
+    const table = $('excel-table');
+    if (!table) return;
+
+    const allTrs   = [...table.querySelectorAll('tr')];
+    const dataRows = allTrs.filter((tr, i) => !(tr.closest('thead') && i === 0));
+
+    const tsv = dataRows.map(tr =>
+      [...tr.querySelectorAll('th[contenteditable],td[contenteditable]')]
+        .map(c => c.textContent.replace(/\t/g,' ')).join('\t')
+    ).join('\n');
+
+    const htmlRows = dataRows.map((tr, ri) => {
+      const tag = ri === 0 ? 'th' : 'td';
+      return '<tr>' +
+        [...tr.querySelectorAll('th[contenteditable],td[contenteditable]')]
+          .map(c => `<${tag} style="border:1px solid #ccc;padding:4px 8px">${c.textContent}</${tag}>`)
+          .join('') + '</tr>';
+    }).join('');
+    const htmlTable =
+      `<table style="border-collapse:collapse;font-family:Calibri,sans-serif;font-size:13px">${htmlRows}</table>`;
+
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([tsv],       { type: 'text/plain' }),
+          'text/html':  new Blob([htmlTable], { type: 'text/html'  }),
+        })]);
+      } else {
+        await navigator.clipboard.writeText(tsv);
+      }
+
+      const btn = $('copy-btn');
+      btn.classList.add('copied'); btn.textContent = '✓ Copied!';
+      setTimeout(() => { btn.classList.remove('copied'); btn.innerHTML = '⧉ Copy Table'; }, 2200);
+
+      showStatus('✓ Table copied — paste into Excel, Google Sheets, Word, or Notion.', 'success');
+    } catch (err) {
+      showStatus('❌ Copy failed: ' + err.message, 'error');
+    }
+  }
+
+  // ── Renumber rows ────────────────────────────────────────────
+  function renumberRows() {
+    [...$('table-body').rows].forEach((tr, i) => {
+      const rn = tr.querySelector('.row-num');
+      if (rn) rn.textContent = i + 1;
+    });
+  }
+
+</script>
+</body>
+</html>
